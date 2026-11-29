@@ -16,6 +16,7 @@ import (
 	netv1 "k8s.io/api/networking/v1"
 	"k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/util/validation"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
@@ -91,6 +92,11 @@ func (i *NginxIngressReconciler) Reconcile(ctx context.Context, req ctrl.Request
 
 	serviceAccount := "default"
 	if sa := svc.Annotations["kubernetes.azure.com/service-account-name"]; sa != "" {
+		if errs := validation.IsDNS1123Subdomain(sa); len(errs) > 0 {
+			err = fmt.Errorf("invalid kubernetes.azure.com/service-account-name annotation: %v", errs)
+			logger.Error(err, "rejecting invalid service account annotation", "name", sa)
+			return result, err
+		}
 		logger.Info("using annotation defined service account", "name", sa)
 		serviceAccount = sa
 	}
