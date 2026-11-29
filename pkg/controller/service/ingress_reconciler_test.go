@@ -234,3 +234,34 @@ func TestIngressReconcilerIntegrationNoOSM(t *testing.T) {
 	require.NoError(t, c.Get(ctx, client.ObjectKeyFromObject(ing), ing))
 	assert.Equal(t, expected, ing)
 }
+
+func TestIngressReconcilerInvalidServiceAccountName(t *testing.T) {
+	svc := &corev1.Service{}
+	svc.UID = "test-svc-uid"
+	svc.Name = "test-service"
+	svc.APIVersion = "v1"
+	svc.Kind = "Service"
+	svc.Namespace = "test-ns"
+	svc.Annotations = map[string]string{
+		"kubernetes.azure.com/ingress-host":          "test-host",
+		"kubernetes.azure.com/tls-cert-keyvault-uri": "test-cert-uri",
+		"kubernetes.azure.com/service-account-name":  "bad\";\n# directive\n\"",
+	}
+	svc.Spec.Ports = []corev1.ServicePort{{
+		Port:       123,
+		TargetPort: intstr.FromInt(234),
+	}}
+
+	c := fake.NewClientBuilder().WithObjects(svc).Build()
+	p := &NginxIngressReconciler{client: c, ingConfig: &manifests.NginxIngressConfig{IcName: icName}}
+
+	ctx := logr.NewContext(context.Background(), logr.Discard())
+	req := ctrl.Request{NamespacedName: types.NamespacedName{Namespace: svc.Namespace, Name: svc.Name}}
+	_, err := p.Reconcile(ctx, req)
+	require.Error(t, err)
+
+	ing := &netv1.Ingress{}
+	ing.Name = svc.Name
+	ing.Namespace = svc.Namespace
+	assert.True(t, errors.IsNotFound(c.Get(ctx, client.ObjectKeyFromObject(ing), ing)))
+}
